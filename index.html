@@ -1,1 +1,834 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TwinCraft 3D — 工业设备 3D 爆炸拆装演示、工况物理预测与运转视频录制台</title>
+  <meta name="description" content="基于 Three.js PBR 构建的工业离心泵 3D 拆装仿真与数字孪生演示台：8 大可交互部件爆炸拆解、转速/负载物理工况预测、条件触发告警与浏览器原生 WebM 运转视频一键录制。" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg: #F4F6F9;
+      --surface: #FFFFFF;
+      --subtle: #F1F5F9;
+      --ink-1: #0F172A;
+      --ink-2: #475569;
+      --ink-3: #64748B;
+      --border: #E2E8F0;
+      --border-strong: #CBD5E1;
+      --brand: #2563EB;
+      --brand-soft: #EFF6FF;
+      --emerald: #059669;
+      --amber: #D97706;
+      --danger: #DC2626;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.09);
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink-1);
+      font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .hidden { display: none !important; }
 
+    /* Topbar */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1420px; margin: 0 auto; padding: 11px 22px;
+      display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand-icon {
+      width: 36px; height: 36px; border-radius: 9px;
+      background: linear-gradient(135deg, #0F172A, #1D4ED8);
+      color: #38BDF8; display: grid; place-items: center; font-weight: 800; font-family: var(--font-mono);
+    }
+    .brand-title { font-size: 15.5px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .brand-sub { font-size: 11.5px; color: var(--ink-3); }
+    .tag-pill {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: var(--brand-soft); color: var(--brand); border: 1px solid #BFDBFE;
+    }
+    .top-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 14px; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600;
+      border: 1px solid transparent; cursor: pointer; transition: all 0.15s ease; white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--ink-1); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--brand); }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-emerald { background: var(--emerald); color: #fff; }
+    .btn-outline { background: #fff; color: var(--ink-1); border-color: var(--border-strong); }
+    .btn-outline:hover:not(:disabled) { background: var(--subtle); }
+    .btn-xs { padding: 4px 10px; font-size: 11.5px; border-radius: 6px; }
+
+    /* Main Grid */
+    .layout {
+      max-width: 1420px; margin: 0 auto; padding: 18px 22px 32px;
+      display: grid; grid-template-columns: 1.45fr 430px; gap: 18px; align-items: start;
+    }
+    .layout > * { min-width: 0; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; box-shadow: var(--shadow-sm); overflow: hidden;
+    }
+    .card-head {
+      padding: 13px 16px; border-bottom: 1px solid var(--border); background: #FAFBFD;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .card-head h2 { margin: 0; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .eyebrow { font-family: var(--font-mono); font-size: 10.5px; color: var(--brand); font-weight: 700; letter-spacing: 0.06em; }
+
+    /* 3D Viewport */
+    .stage-wrap {
+      position: relative; background: #0E1525; height: 540px; width: 100%;
+    }
+    #threeStage { width: 100%; height: 100%; cursor: grab; }
+    #threeStage:active { cursor: grabbing; }
+
+    .hud-top-left {
+      position: absolute; top: 14px; left: 14px; pointer-events: none;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .hud-chip {
+      display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+      padding: 5px 11px; border-radius: 7px; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+      background: rgba(15, 23, 42, 0.78); color: #E2E8F0; border: 1px solid rgba(148, 163, 184, 0.22);
+      backdrop-filter: blur(8px);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #10B981; box-shadow: 0 0 8px #10B981; }
+    .status-dot.warn { background: #F59E0B; box-shadow: 0 0 8px #F59E0B; }
+    .status-dot.alarm { background: #EF4444; box-shadow: 0 0 10px #EF4444; }
+
+    .rec-badge {
+      position: absolute; top: 14px; right: 14px;
+      padding: 5px 12px; border-radius: 999px; background: rgba(220, 38, 38, 0.92); color: #fff;
+      font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px;
+    }
+
+    .hud-bottom {
+      position: absolute; bottom: 14px; left: 14px; right: 14px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+      background: rgba(15, 23, 42, 0.82); backdrop-filter: blur(10px);
+      border: 1px solid rgba(148, 163, 184, 0.22); border-radius: 12px; padding: 10px 14px; color: #F8FAFC;
+    }
+    .explode-ctrl { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 240px; }
+    .explode-ctrl label { font-size: 12px; font-weight: 600; white-space: nowrap; color: #CBD5E1; }
+    .explode-ctrl input[type="range"] { flex: 1; accent-color: #38BDF8; }
+    .explode-pct { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: #38BDF8; width: 42px; text-align: right; }
+
+    .stage-footer {
+      padding: 12px 16px; border-top: 1px solid var(--border); background: #FAFBFD;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .parts-strip { display: flex; gap: 6px; flex-wrap: wrap; }
+    .part-pill {
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border-strong);
+      background: #fff; color: var(--ink-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .part-pill:hover { border-color: var(--brand); color: var(--brand); }
+    .part-pill.active { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+    /* Right Panel */
+    .side-col { display: flex; flex-direction: column; gap: 14px; }
+    .panel-body { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+
+    .kpi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .kpi {
+      background: var(--subtle); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px;
+    }
+    .kpi.alarm-box { background: #FEF2F2; border-color: #FECACA; }
+    .kpi-lbl { font-size: 11px; font-weight: 600; color: var(--ink-3); display: block; }
+    .kpi-val { font-family: var(--font-mono); font-size: 19px; font-weight: 800; color: var(--ink-1); margin-top: 2px; display: block; }
+    .kpi.alarm-box .kpi-val { color: var(--danger); }
+
+    .slider-row { display: flex; flex-direction: column; gap: 4px; }
+    .slider-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; color: var(--ink-2); }
+    .slider-row input[type="range"] { width: 100%; accent-color: var(--brand); }
+
+    .part-detail {
+      background: #F8FAFC; border: 1px solid var(--border); border-radius: 10px; padding: 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .part-detail h3 { margin: 0; font-size: 14px; color: var(--brand); }
+    .spec-kv { display: grid; grid-template-columns: 78px 1fr; gap: 4px 8px; font-size: 12px; }
+    .spec-kv span:nth-child(odd) { color: var(--ink-3); font-weight: 600; }
+
+    .trigger-log {
+      background: #0F172A; color: #CBD5E1; border-radius: 9px; padding: 10px 12px;
+      font-family: var(--font-mono); font-size: 11.5px; max-height: 128px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .log-ok { color: #34D399; }
+    .log-warn { color: #FBBF24; }
+    .log-err { color: #F87171; font-weight: 700; }
+
+    .studio-cta {
+      background: #EFF6FF; border: 1px solid #BFDBFE; border-radius: 12px; padding: 13px 15px;
+      font-size: 12px; color: #1E3A8A;
+    }
+    .studio-cta strong { display: block; font-size: 13px; margin-bottom: 3px; }
+    .studio-cta a { color: var(--brand); font-weight: 700; text-decoration: none; }
+
+    .toast {
+      position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 90;
+      background: #0F172A; color: #fff; padding: 9px 18px; border-radius: 999px;
+      font-size: 13px; font-weight: 600; box-shadow: var(--shadow-md);
+    }
+
+    @media (max-width: 1040px) {
+      .layout { grid-template-columns: 1fr; }
+      .stage-wrap { height: 420px; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">3D</div>
+        <div>
+          <div class="brand-title">TwinCraft 3D <span class="tag-pill">工业设备 3D 拆装仿真 &amp; 数字孪生演示台</span></div>
+          <div class="brand-sub">ISW-200 工业离心泵标准模型 · 8 部件爆炸拆装 · 物理工况预测告警 · 原生 WebM 运转视频一键录制</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btnChoreography" type="button" class="btn btn-outline">▶ 自动分步拆装演示</button>
+        <button id="btnRecordVideo" type="button" class="btn btn-primary">🎥 录制 6 秒拆装运转视频 (.webm)</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- Left 3D Digital Twin Stage -->
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="eyebrow">WEBGL PBR</span> 工业离心泵 3D 实时交互视口 <span style="font-size:11.5px;font-weight:500;color:#64748B;">（左键旋转 · 滚轮缩放 · 点击任意 3D 零件查看 BOM）</span></h2>
+        <div style="display:flex;gap:6px;">
+          <button id="btnToggleRun" type="button" class="btn btn-emerald btn-xs">● 运转仿真：运行中</button>
+          <button id="btnResetView" type="button" class="btn btn-outline btn-xs">复位视角</button>
+        </div>
+      </div>
+
+      <div class="stage-wrap">
+        <div id="threeStage"></div>
+        <div class="hud-top-left">
+          <div class="hud-chip"><span id="hudDot" class="status-dot"></span><span id="hudStatusText">SYSTEM NOMINAL · 1480 RPM</span></div>
+          <div id="hudSelectedChip" class="hud-chip">当前选中：全部总成（点击零件检视）</div>
+        </div>
+        <div id="recBadge" class="rec-badge hidden">● REC 录制中...</div>
+
+        <div class="hud-bottom">
+          <div class="explode-ctrl">
+            <label for="rngExplode">轴向爆炸拆解度</label>
+            <input id="rngExplode" type="range" min="0" max="100" step="1" value="0" />
+            <span id="lblExplodePct" class="explode-pct">0%</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btnExplodeFull" type="button" class="btn btn-outline btn-xs" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.22);">全拆解 100%</button>
+            <button id="btnAssemble" type="button" class="btn btn-outline btn-xs" style="background:rgba(255,255,255,0.1);color:#fff;border-color:rgba(255,255,255,0.22);">装配归位 0%</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-footer">
+        <span style="font-size:12px;font-weight:700;color:#475569;">快捷定位 8 大标准部件：</span>
+        <div id="partsStrip" class="parts-strip"></div>
+      </div>
+    </section>
+
+    <!-- Right Physics Prediction & Part Inspector -->
+    <aside class="side-col">
+      <div class="card">
+        <div class="card-head">
+          <h2><span class="eyebrow">PHYSICS</span> 实时工况物理预测与条件触发</h2>
+        </div>
+        <div class="panel-body">
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>额定驱动转速 (RPM)</span>
+              <span id="lblRpm" class="tabular" style="color:var(--brand);">1480 RPM</span>
+            </div>
+            <input id="rngRpm" type="range" min="0" max="3600" step="20" value="1480" />
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-head">
+              <span>模拟管网负载系数 (%)</span>
+              <span id="lblLoad" class="tabular" style="color:var(--brand);">72%</span>
+            </div>
+            <input id="rngLoad" type="range" min="20" max="125" step="1" value="72" />
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi">
+              <span class="kpi-lbl">预测瞬时流量</span>
+              <span id="valFlow" class="kpi-val tabular">42.6 m³/h</span>
+            </div>
+            <div class="kpi">
+              <span class="kpi-lbl">计算扬程 / 轴功率</span>
+              <span id="valPower" class="kpi-val tabular">34m · 7.2kW</span>
+            </div>
+            <div id="kpiTempBox" class="kpi">
+              <span class="kpi-lbl">轴承热力学预测温度</span>
+              <span id="valTemp" class="kpi-val tabular">56.4 °C</span>
+            </div>
+            <div id="kpiVibBox" class="kpi">
+              <span class="kpi-lbl">振动烈度 / 预测寿命</span>
+              <span id="valVib" class="kpi-val tabular">1.8 mm/s</span>
+            </div>
+          </div>
+
+          <div>
+            <div style="font-size:11.5px;font-weight:700;color:#475569;margin-bottom:5px;">条件触发规则日志（温度 &gt; 85°C 或 负载 &gt; 105% 自动预警）：</div>
+            <div id="triggerLog" class="trigger-log"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2><span class="eyebrow">BOM INSPECTOR</span> 选中零件标准档案与维护 SOP</h2>
+        </div>
+        <div class="panel-body">
+          <div id="partDetail" class="part-detail">
+            <h3>ISW-200 工业单级离心泵（总成）</h3>
+            <div class="spec-kv">
+              <span>标准件号</span><span class="tabular">ASM-ISW200-2026</span>
+              <span>主体材质</span><span>HT250 灰铸铁 + 316L 不锈钢叶轮</span>
+              <span>交互提示</span><span>点击左侧 3D 模型任意部件或下方标签查看独立材质、公差与拆装工序</span>
+              <span>标准报价</span><span class="tabular">¥12,800 / 台（含智能传感器套件）</span>
+            </div>
+          </div>
+
+          <div class="studio-cta">
+            <strong>需要为贵司工业设备定制 3D 拆装仿真、数字孪生或选型报价系统？</strong>
+            极简效率工坊承接 Three.js / WebGL 工业仿真、CAD/GLB 模型轻量化上线与企业 AI 工作流定制（邮箱：<code>zid.liu11@gmail.com</code>）· <a href="https://zidliu11-ops.github.io/" target="_blank" rel="noopener">查看工作室全部作品 ↗</a>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const $ = (id) => document.getElementById(id);
+    const toastEl = $('toast');
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+    }
+
+    // 8 Industrial Sub-Assemblies with real axial explode vectors & BOM specs
+    const PART_SPECS = [
+      { id: 'base', name: '01 铸铁底座机架', code: 'ISW-01-BASE', material: 'HT250 灰铸铁喷塑', tol: '平面度 ≤ 0.08mm', sop: '地脚螺栓 M16 扭矩 140 N·m 水平校准', cost: '¥1,450', explodeOffset: [0, -1.35, 0] },
+      { id: 'motor', name: '02 永磁驱动电机壳', code: 'ISW-02-MTR', material: 'ADC12 压铸铝散热筋', tol: 'IP55 防护等级', sop: '拆除后端风罩与 4 颗机座紧固螺栓后向后平移', cost: '¥3,800', explodeOffset: [-2.6, 0, 0] },
+      { id: 'shaft', name: '03 高速主传动轴', code: 'ISW-03-SHF', material: '40Cr 调质合金钢', tol: '同轴度 Ø0.015mm', sop: '采用专用拉马退出联轴器，严禁铁锤直击轴端', cost: '¥960', explodeOffset: [-1.1, 0, 0] },
+      { id: 'bearing', name: '04 精密滚珠轴承座', code: 'ISW-04-BRG', material: 'GCr15 轴承钢 / SKF6308', tol: 'P5 级精密游隙', sop: '运行满 8000h 更换，热装加热温度 100–110°C', cost: '¥680', explodeOffset: [-0.35, 0.95, 0] },
+      { id: 'casing', name: '05 蜗壳泵体主腔', code: 'ISW-05-VOL', material: 'QT450 球墨铸铁', tol: '1.6MPa 水压试验合格', sop: '进出口法兰对中后均匀对角紧固，避免管路应力', cost: '¥2,400', explodeOffset: [0.65, 0, 0] },
+      { id: 'impeller', name: '06 6叶片闭式叶轮', code: 'ISW-06-IMP', material: 'SUS316L 精密铸造', tol: 'G2.5 级动平衡校验', sop: '旋下叶轮防松螺母取出，检查叶片汽蚀磨损', cost: '¥1,620', explodeOffset: [1.95, 0, 0] },
+      { id: 'seal', name: '07 机械端面密封环', code: 'ISW-07-SEL', material: '碳化硅 SiC / 氟橡胶', tol: '端面平面度 ≤ 0.0009mm', sop: '装配前用无水乙醇擦拭动静环，严禁干磨空转', cost: '¥540', explodeOffset: [1.25, 0, 0] },
+      { id: 'cover', name: '08 法兰端盖与螺栓', code: 'ISW-08-CVR', material: '304 不锈钢 + 8.8级螺栓', tol: 'PN16 国标法兰', sop: '按 8 颗螺栓对角交叉顺序分 3 次拧紧至 65 N·m', cost: '¥1,350', explodeOffset: [3.1, 0, 0] },
+    ];
+
+    const stageEl = $('threeStage');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0d1424);
+
+    const camera = new THREE.PerspectiveCamera(36, stageEl.clientWidth / stageEl.clientHeight, 0.1, 100);
+    camera.position.set(6.2, 3.8, 8.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(stageEl.clientWidth, stageEl.clientHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.shadowMap.enabled = true;
+    stageEl.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0.3, 0.25, 0);
+    controls.minDistance = 3.2;
+    controls.maxDistance = 16;
+
+    // Industrial calibrated floor grid & studio lighting
+    const grid = new THREE.GridHelper(18, 24, 0x1e3a8a, 0x1e293b);
+    grid.position.y = -1.35;
+    scene.add(grid);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+    keyLight.position.set(6, 9, 7);
+    keyLight.castShadow = true;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.5);
+    rimLight.position.set(-7, 4, -5);
+    scene.add(rimLight);
+    scene.add(new THREE.HemisphereLight(0xe2e8f0, 0x0f172a, 0.7));
+
+    // Materials
+    const matCastIron = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.36 });
+    const matMotorBlue = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, metalness: 0.55, roughness: 0.32 });
+    const matSteel = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.16 });
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.85, roughness: 0.22 });
+    const matBearing = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.75, roughness: 0.24 });
+    const matCasing = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.78, roughness: 0.3 });
+    const matImpeller = new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.86, roughness: 0.2 });
+    const matFlange = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.84, roughness: 0.24 });
+
+    const partGroups = new Map();
+    const interactiveMeshes = [];
+
+    function registerPart(id, group) {
+      group.userData.partId = id;
+      group.userData.basePos = group.position.clone();
+      group.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+          child.userData.partId = id;
+          child.material = child.material.clone();
+          child.userData.origEmissive = child.material.emissive.clone();
+          interactiveMeshes.push(child);
+        }
+      });
+      scene.add(group);
+      partGroups.set(id, group);
+    }
+
+    // 01 Base Frame
+    const gBase = new THREE.Group();
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.22, 2.2), matCastIron);
+    plate.position.set(0, -1.18, 0);
+    gBase.add(plate);
+    [[-2.1, -0.8], [-2.1, 0.8], [2.1, -0.8], [2.1, 0.8]].forEach(([x, z]) => {
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.14, 16), matFlange);
+      foot.position.set(x, -1.32, z);
+      gBase.add(foot);
+    });
+    const cradle1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.55, 1.3), matCastIron);
+    cradle1.position.set(-1.35, -0.82, 0);
+    gBase.add(cradle1);
+    const cradle2 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.52, 1.25), matCastIron);
+    cradle2.position.set(1.05, -0.83, 0);
+    gBase.add(cradle2);
+    registerPart('base', gBase);
+
+    // 02 Motor Housing with radial cooling fins
+    const gMotor = new THREE.Group();
+    const motorBody = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.86, 2.1, 32), matMotorBlue);
+    motorBody.rotation.z = Math.PI / 2;
+    motorBody.position.set(-1.35, 0.25, 0);
+    gMotor.add(motorBody);
+    for (let i = 0; i < 12; i++) {
+      const ang = (i / 12) * Math.PI * 2;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.05, 0.16), matMotorBlue);
+      fin.position.set(-1.35, 0.25 + Math.cos(ang) * 0.9, Math.sin(ang) * 0.9);
+      fin.rotation.x = ang;
+      gMotor.add(fin);
+    }
+    const jBox = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.55), matCastIron);
+    jBox.position.set(-1.35, 1.22, 0);
+    gMotor.add(jBox);
+    registerPart('motor', gMotor);
+
+    // 03 Drive Shaft (spins dynamically!)
+    const gShaft = new THREE.Group();
+    gShaft.position.set(0.1, 0.25, 0);
+    const shaftRod = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 2.6, 24), matSteel);
+    shaftRod.rotation.z = Math.PI / 2;
+    gShaft.add(shaftRod);
+    const coupling = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.42, 24), matBrass);
+    coupling.rotation.z = Math.PI / 2;
+    coupling.position.x = -0.35;
+    gShaft.add(coupling);
+    registerPart('shaft', gShaft);
+
+    // 04 Bearing Housing (pulses thermal red when temp > 85°C!)
+    const gBearing = new THREE.Group();
+    gBearing.position.set(0.18, 0.25, 0);
+    const brgOuter = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.14, 18, 32), matBearing);
+    brgOuter.rotation.y = Math.PI / 2;
+    gBearing.add(brgOuter);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), matSteel);
+      ball.position.set(0, Math.cos(a) * 0.28, Math.sin(a) * 0.28);
+      gBearing.add(ball);
+    }
+    registerPart('bearing', gBearing);
+
+    // 05 Volute Casing + Vertical Discharge Pipe
+    const gCasing = new THREE.Group();
+    gCasing.position.set(1.1, 0.25, 0);
+    const volute = new THREE.Mesh(new THREE.TorusGeometry(0.88, 0.34, 20, 40), matCasing);
+    volute.rotation.y = Math.PI / 2;
+    gCasing.add(volute);
+    const backPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 0.14, 36), matCasing);
+    backPlate.rotation.z = Math.PI / 2;
+    backPlate.position.x = -0.26;
+    gCasing.add(backPlate);
+    const outlet = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 1.05, 24), matCasing);
+    outlet.position.set(0, 1.15, 0);
+    gCasing.add(outlet);
+    const outletFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.1, 24), matFlange);
+    outletFlange.position.set(0, 1.65, 0);
+    gCasing.add(outletFlange);
+    registerPart('casing', gCasing);
+
+    // 06 6-Blade Closed Impeller (spins dynamically!)
+    const gImpeller = new THREE.Group();
+    gImpeller.position.set(1.12, 0.25, 0);
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.32, 0.32, 24), matImpeller);
+    hub.rotation.z = Math.PI / 2;
+    gImpeller.add(hub);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.08, 32), matImpeller);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.x = -0.1;
+    gImpeller.add(disc);
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.07), matImpeller);
+      blade.position.set(0.02, Math.cos(ang) * 0.44, Math.sin(ang) * 0.44);
+      blade.rotation.x = ang + 0.35;
+      gImpeller.add(blade);
+    }
+    registerPart('impeller', gImpeller);
+
+    // 07 Mechanical Seal Ring
+    const gSeal = new THREE.Group();
+    gSeal.position.set(0.75, 0.25, 0);
+    const sealRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 14, 28), matBrass);
+    sealRing.rotation.y = Math.PI / 2;
+    gSeal.add(sealRing);
+    registerPart('seal', gSeal);
+
+    // 08 Front Flange Cover + 8 Bolts + Suction Nozzle
+    const gCover = new THREE.Group();
+    gCover.position.set(1.52, 0.25, 0);
+    const coverDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.14, 1.14, 0.16, 36), matFlange);
+    coverDisc.rotation.z = Math.PI / 2;
+    gCover.add(coverDisc);
+    const inlet = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.65, 24), matFlange);
+    inlet.rotation.z = Math.PI / 2;
+    inlet.position.x = 0.38;
+    gCover.add(inlet);
+    const inletFlange = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.1, 24), matSteel);
+    inletFlange.rotation.z = Math.PI / 2;
+    inletFlange.position.x = 0.7;
+    gCover.add(inletFlange);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.26, 6), matSteel);
+      bolt.rotation.z = Math.PI / 2;
+      bolt.position.set(0.06, Math.cos(ang) * 0.96, Math.sin(ang) * 0.96);
+      gCover.add(bolt);
+    }
+    registerPart('cover', gCover);
+
+    // Center axial guide line (visible when exploded)
+    const axisGeo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(-4.5, 0.25, 0),
+      new THREE.Vector3(5.2, 0.25, 0),
+    ]);
+    const axisLine = new THREE.Line(axisGeo, new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.2, gapSize: 0.12, transparent: true, opacity: 0.65 }));
+    axisLine.computeLineDistances();
+    axisLine.visible = false;
+    scene.add(axisLine);
+
+    // State
+    let explodeTarget = 0;
+    let explodeCurrent = 0;
+    let isRunning = true;
+    let rpm = 1480;
+    let loadPct = 72;
+    let selectedPartId = null;
+    let choreographyActive = false;
+    let choreoStart = 0;
+    let lastAlertLevel = 'ok';
+
+    // Build Part Pills
+    const partsStrip = $('partsStrip');
+    partsStrip.innerHTML = PART_SPECS.map((p) => `<button type="button" class="part-pill" data-pid="${p.id}">${p.name}</button>`).join('');
+
+    function selectPart(pid) {
+      selectedPartId = selectedPartId === pid ? null : pid;
+      document.querySelectorAll('.part-pill').forEach((b) => b.classList.toggle('active', b.dataset.pid === selectedPartId));
+
+      interactiveMeshes.forEach((m) => {
+        const match = selectedPartId && m.userData.partId === selectedPartId;
+        m.material.emissive.copy(match ? new THREE.Color(0x2563eb) : m.userData.origEmissive);
+        m.material.emissiveIntensity = match ? 0.55 : 0;
+      });
+
+      const spec = PART_SPECS.find((p) => p.id === selectedPartId);
+      if (spec) {
+        $('hudSelectedChip').textContent = `当前选中：${spec.name} (${spec.code})`;
+        $('partDetail').innerHTML = `
+          <h3>${spec.name}</h3>
+          <div class="spec-kv">
+            <span>标准件号</span><span class="tabular">${spec.code}</span>
+            <span>工艺材质</span><span>${spec.material}</span>
+            <span>装配公差</span><span>${spec.tol}</span>
+            <span>拆装 SOP</span><span>${spec.sop}</span>
+            <span>备件单价</span><span class="tabular" style="font-weight:700;color:#0F172A;">${spec.cost}</span>
+          </div>`;
+      } else {
+        $('hudSelectedChip').textContent = '当前选中：全部总成（点击零件检视）';
+        $('partDetail').innerHTML = `
+          <h3>ISW-200 工业单级离心泵（总成）</h3>
+          <div class="spec-kv">
+            <span>标准件号</span><span class="tabular">ASM-ISW200-2026</span>
+            <span>主体材质</span><span>HT250 灰铸铁 + 316L 不锈钢叶轮</span>
+            <span>交互提示</span><span>点击左侧 3D 模型任意部件或下方标签查看独立材质、公差与拆装工序</span>
+            <span>标准报价</span><span class="tabular">¥12,800 / 台（含智能传感器套件）</span>
+          </div>`;
+      }
+    }
+
+    partsStrip.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-pid]');
+      if (btn) selectPart(btn.dataset.pid);
+    });
+
+    // Raycaster click on 3D canvas
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let downX = 0, downY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; });
+    renderer.domElement.addEventListener('pointerup', (e) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0) selectPart(hits[0].object.userData.partId);
+    });
+
+    // Physics Telemetry & Conditional Trigger Engine
+    function appendLog(msg, cls = 'log-ok') {
+      const log = $('triggerLog');
+      const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const row = document.createElement('div');
+      row.className = cls;
+      row.textContent = `[${ts}] ${msg}`;
+      log.prepend(row);
+      while (log.children.length > 18) log.lastChild.remove();
+    }
+
+    function updatePhysics() {
+      const activeRpm = isRunning ? rpm : 0;
+      const flow = activeRpm * 0.0288 * (loadPct / 72);
+      const head = (activeRpm / 1480) ** 2 * 34;
+      const power = (activeRpm / 1480) ** 3 * 7.2 * (loadPct / 72);
+      const bearingTemp = 26 + (activeRpm / 3600) * 38 + Math.max(0, loadPct - 50) * 0.62;
+      const vib = 0.4 + (activeRpm / 3600) * 1.4 + Math.max(0, loadPct - 85) * 0.11;
+
+      $('lblRpm').textContent = `${rpm} RPM`;
+      $('lblLoad').textContent = `${loadPct}%`;
+      $('valFlow').textContent = `${flow.toFixed(1)} m³/h`;
+      $('valPower').textContent = `${head.toFixed(0)}m · ${power.toFixed(1)}kW`;
+      $('valTemp').textContent = `${bearingTemp.toFixed(1)} °C`;
+      $('valVib').textContent = `${vib.toFixed(1)} mm/s`;
+
+      const isAlarm = bearingTemp > 85 || loadPct > 105;
+      const isWarn = !isAlarm && (bearingTemp > 72 || loadPct > 92);
+      $('kpiTempBox').classList.toggle('alarm-box', isAlarm);
+      $('kpiVibBox').classList.toggle('alarm-box', vib > 3.2);
+
+      const dot = $('hudDot');
+      dot.className = 'status-dot' + (isAlarm ? ' alarm' : isWarn ? ' warn' : '');
+      $('hudStatusText').textContent = isAlarm
+        ? `ALARM OVERHEAT · ${bearingTemp.toFixed(1)}°C / ${activeRpm} RPM`
+        : isWarn ? `CAUTION HIGH LOAD · ${loadPct}%`
+        : activeRpm === 0 ? 'STANDBY · 0 RPM'
+        : `SYSTEM NOMINAL · ${activeRpm} RPM`;
+
+      // Thermal visual glow on Bearing part when overheated
+      const brgGroup = partGroups.get('bearing');
+      if (brgGroup && selectedPartId !== 'bearing') {
+        brgGroup.traverse((c) => {
+          if (c.isMesh) {
+            c.material.emissive.setHex(isAlarm ? 0xdc2626 : 0x000000);
+            c.material.emissiveIntensity = isAlarm ? 0.85 : 0;
+          }
+        });
+      }
+
+      const level = isAlarm ? 'alarm' : isWarn ? 'warn' : 'ok';
+      if (level !== lastAlertLevel) {
+        lastAlertLevel = level;
+        if (level === 'alarm') appendLog(`TRIGGER: 轴承超温 (${bearingTemp.toFixed(1)}°C) / 超载 (${loadPct}%) → 触发停机保护与维保工单`, 'log-err');
+        else if (level === 'warn') appendLog(`WARN: 负载偏高 (${loadPct}%)，建议巡检 SKF6308 轴承温升`, 'log-warn');
+        else appendLog(`NORMAL: 工况恢复稳定 (${activeRpm} RPM, ${bearingTemp.toFixed(1)}°C)`, 'log-ok');
+      }
+    }
+
+    // Controls bindings
+    $('rngExplode').addEventListener('input', (e) => {
+      choreographyActive = false;
+      explodeTarget = Number(e.target.value) / 100;
+      $('lblExplodePct').textContent = `${e.target.value}%`;
+    });
+    $('btnExplodeFull').addEventListener('click', () => {
+      choreographyActive = false; explodeTarget = 1; $('rngExplode').value = 100; $('lblExplodePct').textContent = '100%';
+    });
+    $('btnAssemble').addEventListener('click', () => {
+      choreographyActive = false; explodeTarget = 0; $('rngExplode').value = 0; $('lblExplodePct').textContent = '0%';
+    });
+    $('rngRpm').addEventListener('input', (e) => { rpm = Number(e.target.value); updatePhysics(); });
+    $('rngLoad').addEventListener('input', (e) => { loadPct = Number(e.target.value); updatePhysics(); });
+
+    $('btnToggleRun').addEventListener('click', () => {
+      isRunning = !isRunning;
+      $('btnToggleRun').textContent = isRunning ? '● 运转仿真：运行中' : '○ 运转仿真：已停机';
+      $('btnToggleRun').className = isRunning ? 'btn btn-emerald btn-xs' : 'btn btn-outline btn-xs';
+      updatePhysics();
+    });
+
+    $('btnResetView').addEventListener('click', () => {
+      camera.position.set(6.2, 3.8, 8.2);
+      controls.target.set(0.3, 0.25, 0);
+      controls.update();
+    });
+
+    function startChoreography() {
+      choreographyActive = true;
+      choreoStart = performance.now();
+      isRunning = true;
+      showToast('正在执行自动分步拆解 → 动态旋转展示 → 自动复位演示');
+    }
+    $('btnChoreography').addEventListener('click', startChoreography);
+
+    // Native In-Browser 6-Second Operation Video Capture (.webm)
+    $('btnRecordVideo').addEventListener('click', () => {
+      if (typeof MediaRecorder === 'undefined') {
+        showToast('当前浏览器不支持原生 MediaRecorder 视频录制');
+        return;
+      }
+      const btn = $('btnRecordVideo');
+      btn.disabled = true;
+      $('recBadge').classList.remove('hidden');
+      startChoreography();
+
+      const stream = renderer.domElement.captureStream(30);
+      const chunks = [];
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm';
+      const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 3500000 });
+      recorder.ondataavailable = (ev) => { if (ev.data.size > 0) chunks.push(ev.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `TwinCraft_ISW200_3D_Simulation_${Date.now()}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        btn.disabled = false;
+        $('recBadge').classList.add('hidden');
+        showToast('6 秒设备拆装运转高清视频 (.webm) 已生成并下载！');
+      };
+      recorder.start();
+      setTimeout(() => recorder.stop(), 6000);
+    });
+
+    // ResizeObserver
+    new ResizeObserver(() => {
+      const w = stageEl.clientWidth, h = stageEl.clientHeight;
+      if (w > 0 && h > 0) {
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+      }
+    }).observe(stageEl);
+
+    // Animation loop
+    let prevTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - prevTime) / 1000, 0.05);
+      prevTime = now;
+
+      if (choreographyActive) {
+        const elapsed = (now - choreoStart) / 1000;
+        if (elapsed < 2.4) explodeTarget = elapsed / 2.4;
+        else if (elapsed < 4.0) explodeTarget = 1;
+        else if (elapsed < 6.0) explodeTarget = 1 - (elapsed - 4.0) / 2.0;
+        else { explodeTarget = 0; choreographyActive = false; }
+        const pct = Math.round(explodeTarget * 100);
+        $('rngExplode').value = pct;
+        $('lblExplodePct').textContent = `${pct}%`;
+        // Gentle orbital sweep during choreography
+        const ang = elapsed * 0.48 + 0.65;
+        camera.position.x = Math.cos(ang) * 7.8;
+        camera.position.z = Math.sin(ang) * 7.8;
+      }
+
+      explodeCurrent += (explodeTarget - explodeCurrent) * 0.12;
+      axisLine.visible = explodeCurrent > 0.03;
+
+      for (const spec of PART_SPECS) {
+        const g = partGroups.get(spec.id);
+        if (!g) continue;
+        const [ox, oy, oz] = spec.explodeOffset;
+        g.position.set(
+          g.userData.basePos.x + ox * explodeCurrent,
+          g.userData.basePos.y + oy * explodeCurrent,
+          g.userData.basePos.z + oz * explodeCurrent
+        );
+      }
+
+      // Spin impeller & shaft smoothly proportional to real RPM
+      if (isRunning && rpm > 0) {
+        const radPerSec = (rpm / 60) * 0.45;
+        partGroups.get('impeller').rotation.x += radPerSec * dt;
+        partGroups.get('shaft').rotation.x += radPerSec * dt;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    appendLog('INIT: ISW-200 数字孪生模型加载完成（8 个独立可交互部件）', 'log-ok');
+    updatePhysics();
+    animate(performance.now());
+  </script>
+</body>
+</html>
